@@ -123,7 +123,7 @@ then it looks like this:
 
 **Display the UID and GID for current user within the container**
 ``` bash
- sudo podman exec openldap /usr/bin/id
+sudo podman exec openldap /usr/bin/id
 uid=911(ldap) gid=911(ldap) groups=911(ldap)
 ```
 
@@ -131,26 +131,26 @@ uid=911(ldap) gid=911(ldap) groups=911(ldap)
 **Confirm the host user that runs the process**
 
 ``` bash
-$ ps -o pid,user,cmd -p $(sudo podman inspect openldap -f {{.State.Pid}})
+ps -o pid,user,cmd -p $(sudo podman inspect openldap -f {{.State.Pid}})
     PID USER     CMD
  169582 911      /usr/sbin/container
 ```
 
 ``` bash
-$ podman unshare cat /proc/self/uid_map
+podman unshare cat /proc/self/uid_map
          0       1000          1
          1     524288      65536
 ```
 
 ``` bash
-$ podman unshare chown -R 911:911 ./openldap/certs/
+podman unshare chown -R 911:911 ./openldap/certs/
 ```
 
 
 
 
 ``` bash
-$ podman unshare chown -R 911:911 ./phpldapadmin/certs/
+podman unshare chown -R 911:911 ./phpldapadmin/certs/
 ```
 
 
@@ -160,7 +160,7 @@ $ podman unshare chown -R 911:911 ./phpldapadmin/certs/
 **check the network interface and ip address of the rootfull network created for openldap and phpldapadmin containers**
 
 ``` bash
-$ sudo ip -br a 
+sudo ip -br a 
 [sudo] password for ngr: 
 lo               UNKNOWN        127.0.0.1/8 ::1/128 
 wlo1             UP             172.27.68.118/22 fe80::8301:8fd8:a988:b898/64 
@@ -173,8 +173,8 @@ veth0@if2        UP             fe80::602d:b3ff:fe7b:6768/64
 **add the rootfull network interface and ip address to the systemd-resolved configuration**
 
 ``` bash
-$ sudo resolvectl dns podman6 10.89.12.1
-$ sudo resolvectl domain podman6 "~podman" "~lanathome.org"
+sudo resolvectl dns podman6 10.89.12.1
+sudo resolvectl domain podman6 "~podman" "~lanathome.org"
 ```
 
 **Verify Resolution**
@@ -182,7 +182,7 @@ $ sudo resolvectl domain podman6 "~podman" "~lanathome.org"
 Test that the host resolves the domain using resolvectl (avoid nslookup or dig, as they often bypass systemd-resolved unless pointed directly at 127.0.0.53):
 
 ``` bash
-$ resolvectl query ldap.lanathome.org
+resolvectl query ldap.lanathome.org
 ldap.lanathome.org: 10.89.12.10                -- link: podman6
 
 -- Information acquired via protocol DNS in 1.1ms.
@@ -197,7 +197,7 @@ sudo podman exec -it openldap bash
 ```
 
 ``` bash
-ldap:/$ cat /etc/openldap/slapd.d/cn=config/olcDatabase={0}config.ldif
+cat /etc/openldap/slapd.d/cn=config/olcDatabase={0}config.ldif
 # AUTO-GENERATED FILE - DO NOT EDIT!! Use ldapmodify.
 # CRC32 e4944e36
 dn: olcDatabase={0}config
@@ -222,7 +222,18 @@ ldap:/$ slappasswd -s xxxxxxxxxx
 {SSHA}NAEqORXJ9uaJ4hnBSLWyW7lRyIBw3fdS
 ```
 
-**and copy the output to the olcRootPW attribute in the olcDatabase={0}config.ldif file**
+**example of ldapmodify to change the admin password**
+
+``` bash
+ldapmodify -x -D "cn=admin,ou=services,dc=lanathome,dc=org" -w xxxxxxxxxx -H ldapi:///  <<EOF
+dn: cn=admin,ou=services,dc=lanathome,dc=org
+changetype: modify
+replace: userPassword
+userPassword: {SSHA}jgKjEdBG/E2E22Q6/PDUKdqT/L/Kr546
+EOF
+```
+
+**another example is to copy the output to the olcRootPW attribute in the olcDatabase={0}config.ldif file**
 
 ``` bash
 ldap:/$ vi /etc/openldap/slapd.d/cn=config/olcDatabase={0}config.ldif
@@ -230,6 +241,10 @@ ldap:/$ vi /etc/openldap/slapd.d/cn=config/olcDatabase={0}config.ldif
 olcRootPW: {SSHA}NAEqORXJ9uaJ4hnBSLWyW7lRyIBw3fdS               
 ```
 
+
+``` bash
+ldapsearch -Q -Y EXTERNAL -H ldapi:/// -b "cn=config" "(olcRootDN=*)" olcRootDN olcRootPW
+```
 
 **add other users to the admin group by creating a new ldif file and applying it with ldapmodify**
 
@@ -244,37 +259,15 @@ sudo podman cp openldap/admin-rights.ldif openldap:/admin-rights.ldif
 sudo podman cp openldap/lanathome_org.ldif openldap:/lanathome_org.ldif
 ```
 
-
 **apply with ldapmodify**
 
 ``` bash
-ldapmodify -x -D "cn=admin,cn=config" -W -H ldapi:/// -f /admin-rights.ldif
+ldapmodify -x -D "cn=admin,ou=services,dc=lanathome,dc=org" -W -H ldapi:/// -f /admin-rights.ldif
 ```
 
-**another example of ldapmodify to change the admin password**
 
-``` bash
-ldapmodify -x -D "cn=admin,cn=config" -w xxxxxxxxxx -H ldapi:///  <<EOF
-dn: cn=admin,ou=services,dc=lanathome,dc=org
-changetype: modify
-replace: userPassword
-userPassword: {SSHA}jgKjEdBG/E2E22Q6/PDUKdqT/L/Kr546
-EOF
-```
 
-``` bash
-ldap:/$ ldapmodify -x -D "cn=admin,cn=config" -W -H ldapi:/// <<EOF
-dn: olcDatabase={1}mdb,cn=config
-changetype: modify
-replace: olcAccess
-olcAccess: {1}to dn.base="cn=admin,ou=services,dc=lanathome,dc=org" 
-  by dn.exact="cn=admin,ou=services,dc=lanathome,dc=org" read 
-  by * break
-EOF
-Enter LDAP Password: 
-modifying entry "olcDatabase={1}mdb,cn=config"
-```
-
+**try to change the mail attribute of jdupont user with insufficient access rights**
 ``` bash
 ldap:/$ ldapmodify -x -D "cn=admin,cn=config" -w xxxxxxxxxx -H ldapi:/// <<EOF
 dn: uid=jdupont,ou=users,dc=lanathome,dc=org
@@ -286,7 +279,7 @@ modifying entry "uid=jdupont,ou=users,dc=lanathome,dc=org"
 ldap_modify: Insufficient access (50)
 ```
 
-**Donner les droits d'administration complets à admin**
+**Donner les droits d'administration complets à admin et agrosshans**
 
 ``` bash
 ldap:/$ ldapmodify -x -D "cn=admin,cn=config" -W -H ldapi:/// <<EOF
@@ -294,7 +287,8 @@ dn: olcDatabase={1}mdb,cn=config
 changetype: modify
 replace: olcAccess
 olcAccess: {1}to dn.base="cn=admin,ou=services,dc=lanathome,dc=org" 
-  by dn.exact="cn=admin,ou=services,dc=lanathome,dc=org" read 
+  by dn.exact="cn=admin,ou=services,dc=lanathome,dc=org" write
+  by dn.exact="uid=agrosshans,ou=users,dc=lanathome,dc=org" write 
   by * break
 EOF
 Enter LDAP Password: 
